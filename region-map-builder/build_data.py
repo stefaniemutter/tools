@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Rebuild geo.js for the Region Map Builder.
+"""Rebuild the boundary data for the Region Map Builder.
 
 Usage:
-  python3 -I build_data.py CB_COUNTY.shp TIGER_COUNTY.shp BLOCKGROUPS.geojson geo.js
+  python3 -I build_data.py cb_YYYY_51_bg_500k.shp OUT_DIR
 
-Inputs
-  CB_COUNTY.shp      Census cartographic boundary counties (cb_YYYY_us_county_500k), with its .dbf beside it.
-                     Clipped to the shoreline, so Virginia gets a clean coast. Used for the state outline,
-                     every locality, and the Ready Region at the "outline" and "counties and cities" levels.
-  TIGER_COUNTY.shp   Full-detail TIGER/Line counties (tl_YYYY_us_county). Includes water out to the state line.
-                     Used only so county and region lines match the block groups, which are also TIGER.
-  BLOCKGROUPS.geojson  Block groups for the 11 Ready Region North Central localities (properties.GEOID).
+Input
+  The Census cartographic boundary file of Virginia block groups (cb_YYYY_51_bg_500k, with its .dbf beside it).
+  It is clipped to the shoreline, and neighbouring shapes share their edges exactly, so county and city
+  lines, Ready Region borders and the state outline are all derived from it by dissolving.
+  Use a 2020-or-later vintage so the block groups match current Census and ACS data.
 
-Output
-  geo.js, one record per line: window.RRNC_GEO = [ ... ].  Rings are Google-polyline strings (1e-5 degrees).
-    rr / rrT        the 11 localities, cb / TIGER geometry     region / regionT   dissolved region outline
-    state           dissolved Virginia outline (cb)             va                 the other 122 localities (cb)
-    bg              block-group rings, one record per locality (same index order as rr)
+Output (in OUT_DIR)
+  geo.js            window.RRGEO = [...]   state outline, nine Ready Region outlines, 133 localities
+  bg/region-N.js    window.RRBG[N] = [...] block-group rings for Ready Region N (1 to 9), loaded on demand
+  Rings are Google-polyline strings at 1e-5 degrees.
+
+Which locality belongs to which Ready Region comes from the REGIONS table below, taken from the
+Child Care Aware of Virginia "Ready Region Contact" list (as of March 2024). Edit it if a locality moves.
 """
 import json
 import math
@@ -25,32 +25,165 @@ import struct
 import sys
 from collections import defaultdict
 
-cb_path, tl_path, bg_path, out_path = sys.argv[1:5]
+REGIONS = [
+    ('Southwest', [
+        ('51021', 'Bland', 'county'),
+        ('51520', 'Bristol', 'city'),
+        ('51027', 'Buchanan', 'county'),
+        ('51035', 'Carroll', 'county'),
+        ('51051', 'Dickenson', 'county'),
+        ('51063', 'Floyd', 'county'),
+        ('51640', 'Galax', 'city'),
+        ('51071', 'Giles', 'county'),
+        ('51077', 'Grayson', 'county'),
+        ('51105', 'Lee', 'county'),
+        ('51121', 'Montgomery', 'county'),
+        ('51720', 'Norton', 'city'),
+        ('51155', 'Pulaski', 'county'),
+        ('51750', 'Radford', 'city'),
+        ('51167', 'Russell', 'county'),
+        ('51169', 'Scott', 'county'),
+        ('51173', 'Smyth', 'county'),
+        ('51185', 'Tazewell', 'county'),
+        ('51191', 'Washington', 'county'),
+        ('51195', 'Wise', 'county'),
+        ('51197', 'Wythe', 'county'),
+    ]),
+    ('West', [
+        ('51005', 'Alleghany', 'county'),
+        ('51017', 'Bath', 'county'),
+        ('51023', 'Botetourt', 'county'),
+        ('51530', 'Buena Vista', 'city'),
+        ('51580', 'Covington', 'city'),
+        ('51045', 'Craig', 'county'),
+        ('51067', 'Franklin', 'county'),
+        ('51089', 'Henry', 'county'),
+        ('51091', 'Highland', 'county'),
+        ('51678', 'Lexington', 'city'),
+        ('51690', 'Martinsville', 'city'),
+        ('51141', 'Patrick', 'county'),
+        ('51770', 'Roanoke', 'city'),
+        ('51161', 'Roanoke', 'county'),
+        ('51163', 'Rockbridge', 'county'),
+        ('51775', 'Salem', 'city'),
+    ]),
+    ('Southside', [
+        ('51007', 'Amelia', 'county'),
+        ('51009', 'Amherst', 'county'),
+        ('51011', 'Appomattox', 'county'),
+        ('51019', 'Bedford', 'county'),
+        ('51025', 'Brunswick', 'county'),
+        ('51031', 'Campbell', 'county'),
+        ('51037', 'Charlotte', 'county'),
+        ('51049', 'Cumberland', 'county'),
+        ('51590', 'Danville', 'city'),
+        ('51083', 'Halifax', 'county'),
+        ('51111', 'Lunenburg', 'county'),
+        ('51680', 'Lynchburg', 'city'),
+        ('51117', 'Mecklenburg', 'county'),
+        ('51135', 'Nottoway', 'county'),
+        ('51143', 'Pittsylvania', 'county'),
+        ('51147', 'Prince Edward', 'county'),
+    ]),
+    ('Central', [
+        ('51036', 'Charles City', 'county'),
+        ('51041', 'Chesterfield', 'county'),
+        ('51570', 'Colonial Heights', 'city'),
+        ('51053', 'Dinwiddie', 'county'),
+        ('51595', 'Emporia', 'city'),
+        ('51075', 'Goochland', 'county'),
+        ('51081', 'Greensville', 'county'),
+        ('51085', 'Hanover', 'county'),
+        ('51087', 'Henrico', 'county'),
+        ('51670', 'Hopewell', 'city'),
+        ('51127', 'New Kent', 'county'),
+        ('51730', 'Petersburg', 'city'),
+        ('51145', 'Powhatan', 'county'),
+        ('51149', 'Prince George', 'county'),
+        ('51760', 'Richmond', 'city'),
+        ('51181', 'Surry', 'county'),
+        ('51183', 'Sussex', 'county'),
+    ]),
+    ('Southeastern', [
+        ('51001', 'Accomack', 'county'),
+        ('51550', 'Chesapeake', 'city'),
+        ('51620', 'Franklin', 'city'),
+        ('51093', 'Isle of Wight', 'county'),
+        ('51710', 'Norfolk', 'city'),
+        ('51131', 'Northampton', 'county'),
+        ('51740', 'Portsmouth', 'city'),
+        ('51175', 'Southampton', 'county'),
+        ('51800', 'Suffolk', 'city'),
+        ('51810', 'Virginia Beach', 'city'),
+    ]),
+    ('Chesapeake Bay', [
+        ('51057', 'Essex', 'county'),
+        ('51073', 'Gloucester', 'county'),
+        ('51650', 'Hampton', 'city'),
+        ('51095', 'James City', 'county'),
+        ('51101', 'King William', 'county'),
+        ('51097', 'King and Queen', 'county'),
+        ('51103', 'Lancaster', 'county'),
+        ('51115', 'Mathews', 'county'),
+        ('51119', 'Middlesex', 'county'),
+        ('51700', 'Newport News', 'city'),
+        ('51133', 'Northumberland', 'county'),
+        ('51735', 'Poquoson', 'city'),
+        ('51159', 'Richmond', 'county'),
+        ('51193', 'Westmoreland', 'county'),
+        ('51830', 'Williamsburg', 'city'),
+        ('51199', 'York', 'county'),
+    ]),
+    ('Capital Area', [
+        ('51510', 'Alexandria', 'city'),
+        ('51013', 'Arlington', 'county'),
+        ('51059', 'Fairfax', 'county'),
+        ('51600', 'Fairfax', 'city'),
+        ('51610', 'Falls Church', 'city'),
+    ]),
+    ('North Central', [
+        ('51033', 'Caroline', 'county'),
+        ('51047', 'Culpeper', 'county'),
+        ('51061', 'Fauquier', 'county'),
+        ('51630', 'Fredericksburg', 'city'),
+        ('51099', 'King George', 'county'),
+        ('51107', 'Loudoun', 'county'),
+        ('51683', 'Manassas', 'city'),
+        ('51685', 'Manassas Park', 'city'),
+        ('51153', 'Prince William', 'county'),
+        ('51177', 'Spotsylvania', 'county'),
+        ('51179', 'Stafford', 'county'),
+    ]),
+    ('Blue Ridge', [
+        ('51003', 'Albemarle', 'county'),
+        ('51015', 'Augusta', 'county'),
+        ('51029', 'Buckingham', 'county'),
+        ('51540', 'Charlottesville', 'city'),
+        ('51043', 'Clarke', 'county'),
+        ('51065', 'Fluvanna', 'county'),
+        ('51069', 'Frederick', 'county'),
+        ('51079', 'Greene', 'county'),
+        ('51660', 'Harrisonburg', 'city'),
+        ('51109', 'Louisa', 'county'),
+        ('51113', 'Madison', 'county'),
+        ('51125', 'Nelson', 'county'),
+        ('51137', 'Orange', 'county'),
+        ('51139', 'Page', 'county'),
+        ('51157', 'Rappahannock', 'county'),
+        ('51165', 'Rockingham', 'county'),
+        ('51171', 'Shenandoah', 'county'),
+        ('51790', 'Staunton', 'city'),
+        ('51187', 'Warren', 'county'),
+        ('51820', 'Waynesboro', 'city'),
+        ('51840', 'Winchester', 'city'),
+    ]),
+]
 
-REGION_FIPS = {  # Ready Region North Central
-    "51033": "Caroline", "51047": "Culpeper", "51061": "Fauquier", "51099": "King George",
-    "51107": "Loudoun", "51153": "Prince William", "51177": "Spotsylvania", "51179": "Stafford",
-    "51630": "Fredericksburg", "51683": "Manassas", "51685": "Manassas Park",
-}
-CITY = {"51630", "51683", "51685"}
+TOL_LOC, TOL_BG, TOL_STATE = 1e-4, 1e-4, 2e-4
 
 
-def ring_area(r):
-    return 0.5 * sum(r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1] for i in range(len(r) - 1))
-
-
-def centroid(rings):
-    big = max(rings, key=lambda r: abs(ring_area(r)))
-    a = ring_area(big)
-    cx = sum((big[i][0] + big[i + 1][0]) * (big[i][0] * big[i + 1][1] - big[i + 1][0] * big[i][1])
-             for i in range(len(big) - 1)) / (6 * a)
-    cy = sum((big[i][1] + big[i + 1][1]) * (big[i][0] * big[i + 1][1] - big[i + 1][0] * big[i][1])
-             for i in range(len(big) - 1)) / (6 * a)
-    return cx, cy
-
-
-def read_shp(path, bbox=None):
-    """Yield (record_index, rings) for polygon records, optionally only those touching bbox."""
+def read_shp(path):
+    """Yield (record_index, rings) for polygon records."""
     data = open(path, "rb").read()
     pos, idx = 100, 0
     while pos < len(data):
@@ -60,9 +193,6 @@ def read_shp(path, bbox=None):
         pos += clen * 2
         idx += 1
         if struct.unpack("<i", body[:4])[0] != 5:
-            continue
-        xmin, ymin, xmax, ymax = struct.unpack("<4d", body[4:36])
-        if bbox and (xmax < bbox[0] or xmin > bbox[2] or ymax < bbox[1] or ymin > bbox[3]):
             continue
         npart, npts = struct.unpack("<2i", body[36:44])
         parts = list(struct.unpack(f"<{npart}i", body[44:44 + 4 * npart])) + [npts]
@@ -111,6 +241,7 @@ def dissolve(ring_lists):
                 cur = n
                 if cur == a:
                     break
+            assert loop[-1] == loop[0], "boundary did not close; shared edges do not match"
             loops.append(loop)
     return loops
 
@@ -142,64 +273,47 @@ def encode(ring, tol):
     return s
 
 
-# ---- cartographic boundary file: Virginia by GEOID ----
-print("reading", cb_path)
-dbf = read_dbf(os.path.splitext(cb_path)[0] + ".dbf")
-cb = {}
-for i, rings in read_shp(cb_path, bbox=(-84, 36, -75, 40)):
+shp_path, out_dir = sys.argv[1:3]
+os.makedirs(os.path.join(out_dir, "bg"), exist_ok=True)
+
+print("reading", shp_path)
+dbf = read_dbf(os.path.splitext(shp_path)[0] + ".dbf")
+by_loc = defaultdict(list)
+for i, rings in read_shp(shp_path):
     if dbf[i]["STATEFP"] == "51":
-        cb[dbf[i]["GEOID"]] = rings
-print("virginia localities:", len(cb))
-assert len(cb) == 133, "expected 95 counties + 38 independent cities"
-assert set(REGION_FIPS) <= set(cb)
+        by_loc[dbf[i]["GEOID"][:5]].append(rings)
+n_bg = {g: len(v) for g, v in by_loc.items()}
 
-# ---- TIGER file: match the 11 localities by centroid ----
-print("reading", tl_path)
-cb_cent = {g: centroid(cb[g]) for g in REGION_FIPS}
-tl = {}
-for i, rings in read_shp(tl_path, bbox=(-78.4, 37.7, -76.8, 39.4)):
-    c = centroid(rings)
-    for g, cc in cb_cent.items():
-        d = math.hypot(c[0] - cc[0], c[1] - cc[1])
-        if d < 0.03 and (g not in tl or d < tl[g][0]):
-            tl[g] = (d, rings)
-assert set(tl) == set(REGION_FIPS), sorted(set(REGION_FIPS) - set(tl))
-tl = {g: v[1] for g, v in tl.items()}
+table = [(ri, f, n, k) for ri, (_, locs) in enumerate(REGIONS) for f, n, k in locs]
+assert len(table) == 133 and len({t[1] for t in table}) == 133, "REGIONS must list each locality once"
+assert set(by_loc) == {t[1] for t in table}, "block groups and REGIONS disagree on the list of localities"
+print("localities:", len(table), " block groups:", sum(n_bg.values()))
 
-TOL_RR, TOL_STATE = 1e-4, 2e-4
-order = sorted(REGION_FIPS, key=lambda g: REGION_FIPS[g])
 rec = []
-for i, g in enumerate(order):
-    rec.append({"t": "rr", "i": i, "n": REGION_FIPS[g], "k": "city" if g in CITY else "county",
-                "r": [encode(r, TOL_RR) for r in cb[g]]})
-for i, g in enumerate(order):
-    rec.append({"t": "rrT", "i": i, "r": [encode(r, TOL_RR) for r in tl[g]]})
-rec.append({"t": "region", "r": [encode(l, TOL_RR) for l in dissolve([cb[g] for g in REGION_FIPS])]})
-rec.append({"t": "regionT", "r": [encode(l, TOL_RR) for l in dissolve([tl[g] for g in REGION_FIPS])]})
-state_loops = dissolve(list(cb.values()))
-print("state loops:", len(state_loops), " region loops:", len(rec[-2]["r"]), len(rec[-1]["r"]))
-rec.append({"t": "state", "r": [encode(l, TOL_STATE) for l in state_loops]})
-for g in sorted(set(cb) - set(REGION_FIPS)):
-    rec.append({"t": "va", "r": [encode(r, TOL_STATE) for r in cb[g]]})
+loops_of = {}
+for i, (ri, f, n, k) in enumerate(table):
+    loops_of[f] = dissolve(by_loc[f])
+    rec.append({"t": "loc", "i": i, "f": f, "n": n, "k": k, "g": ri, "b": n_bg[f],
+                "r": [encode(l, TOL_LOC) for l in loops_of[f]]})
+head_rec = []
+for ri, (name, locs) in enumerate(REGIONS):
+    loops = dissolve([loops_of[f] for f, _, _ in locs])
+    head_rec.append({"t": "region", "i": ri, "n": name, "r": [encode(l, TOL_LOC) for l in loops]})
+    print("  %d %-15s %2d localities, %4d block groups, %d outline loop(s)" % (
+        ri + 1, name, len(locs), sum(n_bg[f] for f, _, _ in locs), len(loops)))
+state = dissolve(list(loops_of.values()))
+print("state loops:", len(state))
+head_rec.append({"t": "state", "r": [encode(l, TOL_STATE) for l in state]})
 
-# ---- block groups ----
-print("reading", bg_path)
-idx = {g: i for i, g in enumerate(order)}
-bg = [[] for _ in order]
-n = 0
-for f in json.load(open(bg_path))["features"]:
-    i = idx[f["properties"]["GEOID"][:5]]
-    for poly in f["geometry"]["coordinates"]:
-        for ring in poly:
-            bg[i].append(encode([tuple(p) for p in ring], TOL_RR))
-    n += 1
-print("block groups:", n)
-for i, rings in enumerate(bg):
-    rec.append({"t": "bg", "i": i, "r": rings})
+banner = ("/* Boundary data for the Region Map Builder. Built by build_data.py from the U.S. Census Bureau\n"
+          "   cartographic boundary block groups (shoreline-clipped). Rings are Google polylines at 1e-5 degrees. */\n")
+with open(os.path.join(out_dir, "geo.js"), "w") as fh:
+    fh.write(banner + "window.RRGEO=[\n" + ",\n".join(json.dumps(x, separators=(",", ":")) for x in head_rec + rec) + "\n];\n")
+print("geo.js", round(os.path.getsize(os.path.join(out_dir, "geo.js")) / 1e6, 2), "MB")
 
-with open(out_path, "w") as f:
-    f.write("/* Boundary data for the Region Map Builder. Built by build_data.py.\n"
-            "   Virginia and Ready Region outlines: U.S. Census Bureau cartographic boundary counties (shoreline-clipped).\n"
-            "   Block groups and the lines that sit with them: Census TIGER/Line. Rings are Google polylines at 1e-5 degrees. */\n")
-    f.write("window.RRNC_GEO=[\n" + ",\n".join(json.dumps(x, separators=(",", ":")) for x in rec) + "\n];\n")
-print("wrote", out_path, round(os.path.getsize(out_path) / 1e6, 2), "MB")
+for ri, (name, locs) in enumerate(REGIONS):
+    rings = [encode(r, TOL_BG) for f, _, _ in locs for poly in by_loc[f] for r in poly]
+    p = os.path.join(out_dir, "bg", "region-%d.js" % (ri + 1))
+    with open(p, "w") as fh:
+        fh.write("window.RRBG=window.RRBG||{};window.RRBG[%d]=%s;\n" % (ri, json.dumps(rings, separators=(",", ":"))))
+    print("  bg/region-%d.js" % (ri + 1), round(os.path.getsize(p) / 1e6, 2), "MB")
