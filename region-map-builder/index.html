@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Region Map Builder — Tools</title>
+<script>(function(){try{var t=localStorage.getItem('tools-theme');if(t&&t!=='default')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="../assets/shared.css">
+<style>
+  /* Region Map Builder only. Aliases map this page's names onto the shared theme tokens. */
+  :root{--panel:var(--surface);--line:var(--border-strong);--ink:var(--text);--muted:var(--text-muted);--accent-ink:var(--accent-text);--ring:var(--accent);--bad:#c62828}
+  [hidden]{display:none!important}
+  :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+  .app,.hub-nav{max-width:1280px}
+  header.tool-header{margin-bottom:1.25rem}
+  button,input,select{font:inherit;color:inherit}
+
+
+
+.layout{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:16px;align-items:start}
+.rail{display:flex;flex-direction:column;gap:12px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 14px 12px;margin:0;min-width:0}
+.group>h2{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0;padding:0 0 10px;display:block;width:100%}
+.fld{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
+.fld:last-child{margin-bottom:0}
+.label{font-size:13px;font-weight:500}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{position:relative;display:block;cursor:pointer;border-left:1px solid var(--line)}
+.seg label:first-child{border-left:0}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:block;padding:8px 6px;text-align:center;font-size:13px;line-height:1.25;background:var(--panel)}
+.seg input:checked+span{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.seg input:focus-visible+span{outline:2px solid var(--ring);outline-offset:-3px}
+.chk{display:flex;align-items:flex-start;gap:9px;cursor:pointer;margin:0 0 8px;font-size:14px}
+.chk:last-child{margin-bottom:0}
+.chk input{margin:3px 0 0;width:16px;height:16px;accent-color:var(--accent);flex:none}
+
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;line-height:1.3}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:500}
+.chip small{opacity:.75;font-size:11px;margin-left:3px}
+.mini{display:flex;gap:14px}
+.mini button{background:none;border:0;padding:2px 0;color:var(--accent);font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.preset{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:5px 10px 5px 6px;cursor:pointer;font-size:13px}
+.preset i{display:block;width:22px;height:22px;border-radius:5px;border:3px solid;flex:none}
+.crow{display:grid;grid-template-columns:1fr 38px 92px;gap:8px;align-items:center;margin:0 0 9px}
+.crow label{font-size:13.5px}
+.crow input[type=color]{width:38px;height:32px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer}
+.crow input[type=text]{width:100%;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:0 8px;font:500 13px var(--mono);text-transform:uppercase}
+.crow input[aria-invalid="true"]{border-color:var(--bad);outline-color:var(--bad)}
+.crow input:disabled{opacity:.45;cursor:not-allowed}
+
+
+.group input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.group output{float:right;font:500 12.5px var(--mono);color:var(--muted)}
+
+
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:500;font-size:14px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn:not(:disabled):hover{border-color:var(--accent)}
+.group select{width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 8px}
+
+
+.stage-wrap{position:sticky;top:12px;min-width:0}
+.stage{min-height:200px;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;
+  background-color:#fff;background-image:linear-gradient(45deg,#e5ebf0 25%,transparent 25%,transparent 75%,#e5ebf0 75%),linear-gradient(45deg,#e5ebf0 25%,transparent 25%,transparent 75%,#e5ebf0 75%);background-size:20px 20px;background-position:0 0,10px 10px}
+.stage svg{display:block;width:100%;height:auto;max-height:min(76vh,820px)}
+.loading{color:var(--muted);background:var(--panel);padding:8px 14px;border-radius:8px;border:1px solid var(--line)}
+.cap{margin:8px 2px 0;font-size:12.5px;color:var(--muted)}
+@media (max-width:860px){.layout{grid-template-columns:minmax(0,1fr)}.stage-wrap{position:static;order:-1}}
+
+</style>
+</head>
+<body>
+<nav class="hub-nav">
+  <a href="../">⌂ Tools</a>
+  <span class="sep">/</span>
+  <span class="current">region-map-builder</span>
+</nav>
+
+<div class="app">
+  <header class="tool-header">
+    <h1>Region Map Builder</h1>
+    <p class="subtitle">Maps of Virginia and Ready Region North Central — choose the level, set your colors, and export SVG or PNG.</p>
+  </header>
+
+<div class="layout">
+  <div class="rail">
+
+    <section class="group">
+      <h2>Map</h2>
+      <div class="fld">
+        <span class="label" id="lbl-extent">Area</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-extent">
+          <label><input type="radio" name="extent" value="state" checked><span>Virginia</span></label>
+          <label><input type="radio" name="extent" value="rrnc"><span>Ready Region North Central</span></label>
+        </div>
+      </div>
+      <div class="fld">
+        <span class="label" id="lbl-level">Level of detail</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-level">
+          <label><input type="radio" name="level" value="boundary"><span>Outline only</span></label>
+          <label><input type="radio" name="level" value="localities" checked><span>Counties and cities</span></label>
+          <label><input type="radio" name="level" value="blockgroups"><span>Block groups</span></label>
+        </div>
+        <p class="hint" id="level-hint"></p>
+      </div>
+      <label class="chk" data-only-level="blockgroups"><input type="checkbox" id="k-overbg" checked><span>Draw county and city lines over block groups</span></label>
+      <label class="chk" data-only="state"><input type="checkbox" id="k-outlinerr"><span>Add a heavier outline around the Ready Region</span></label>
+    </section>
+
+    <section class="group">
+      <h2>Fill</h2>
+      <label class="chk" data-only="state"><input type="checkbox" id="k-fillstate"><span>Fill the whole state</span></label>
+      <label class="chk"><input type="checkbox" id="k-fillregion" checked><span>Fill the Ready Region as a whole</span></label>
+      <label class="chk"><input type="checkbox" id="k-filllocs"><span id="t-filllocs">Fill every county and city</span></label>
+      <label class="chk"><input type="checkbox" id="k-fillbg"><span>Fill block groups</span></label>
+      <div class="fld" style="margin-top:12px">
+        <span class="label">Or fill individual localities</span>
+        <div class="chips" id="chips" role="group" aria-label="Localities to fill"></div>
+        <div class="mini"><button type="button" id="pick-all">Select all</button><button type="button" id="pick-none">Clear</button></div>
+      </div>
+    </section>
+<section class="group">
+      <h2>Colors</h2>
+      <div class="presets" id="presets" role="group" aria-label="Color presets"></div>
+      <div id="colors"></div>
+      <label class="chk" style="margin-top:4px"><input type="checkbox" id="k-transparent" checked><span>Transparent background</span></label>
+    </section>
+<section class="group">
+      <h2>Line weight</h2>
+      <div class="fld"><label class="label" for="w-b">Outer border <output id="o-b" for="w-b"></output></label><input type="range" id="w-b" min="0" max="8" step="0.1"></div>
+      <div class="fld" data-hide-level="boundary"><label class="label" for="w-l">County and city lines <output id="o-l" for="w-l"></output></label><input type="range" id="w-l" min="0" max="6" step="0.1"></div>
+      <div class="fld" data-only-level="blockgroups"><label class="label" for="w-g">Block group lines <output id="o-g" for="w-g"></output></label><input type="range" id="w-g" min="0" max="3" step="0.05"></div>
+    </section>
+<section class="group">
+      <h2>Export</h2>
+      <div class="fld">
+        <label class="label" for="png-scale">PNG size</label>
+        <select id="png-scale"><option value="1">1× (about 1,000 px wide)</option><option value="2" selected>2× (about 2,000 px wide)</option><option value="3">3× (about 3,000 px wide)</option></select>
+      </div>
+      <div class="btns">
+        <button type="button" class="btn primary" id="b-svg">Download SVG</button>
+        <button type="button" class="btn" id="b-png">Download PNG</button>
+        <button type="button" class="btn" id="b-copy">Copy SVG code</button>
+      </div>
+      <p class="hint" id="status" role="status" aria-live="polite" style="margin-top:10px"></p>
+    </section>
+</div>
+
+  <section class="stage-wrap" aria-label="Map preview">
+    <div class="stage" id="stage" role="img" aria-label="Map preview"><p class="loading" id="loading">Loading boundaries…</p></div>
+    <p class="cap" id="cap"></p>
+  </section>
+</div>
+</div>
+
+<script src="../assets/shared.js"></script>
+<script src="geo.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+
+/* ---------- state ---------- */
+var DEF={state:{b:2,l:.7,g:.4},rrnc:{b:3,l:1.5,g:.5}};
+var S={extent:"state",level:"localities",overBG:true,outlineRR:false,fillState:false,fillRegion:true,fillLocs:false,fillBG:false,
+  picked:new Set(),transparent:true,
+  c:{outline:"#11679B",fill:"#139CEF",other:"#11679B",base:"#DCEBF5",bg:"#FFFFFF"},
+  w:{b:2,l:.7,g:.4}};
+var COLORS=[
+  {k:"outline",label:"Outline",only:null},
+  {k:"fill",label:"Fill",only:null},
+  {k:"other",label:"Other counties and cities",only:"state"},
+  {k:"base",label:"State fill",only:"state"},
+  {k:"bg",label:"Background",only:null}
+];
+var PRESETS=[
+  {n:"Blue",o:"#11679B",f:"#139CEF"},
+  {n:"Orange",o:"#B8620F",f:"#F79939"},
+  {n:"Navy and green",o:"#00304C",f:"#99CA3C"},
+  {n:"Teal",o:"#0E6E85",f:"#7FD3E6"}
+];
+var G=null, cache={}, svgText="", dims={W:0,H:0};
+
+/* ---------- geometry ---------- */
+function decode(s){
+  var pts=[],i=0,lat=0,lon=0,b,sh,r;
+  while(i<s.length){
+    sh=0;r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);lat+=(r&1)?~(r>>1):(r>>1);
+    sh=0;r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);lon+=(r&1)?~(r>>1):(r>>1);
+    pts.push([lon/1e5,lat/1e5]);
+  }
+  return pts;
+}
+function makeView(ext){
+  var rings=ext==="state"?G.state:G.region,minLon=1e9,maxLon=-1e9,minLat=1e9,maxLat=-1e9;
+  rings.forEach(function(r){r.forEach(function(p){if(p[0]<minLon)minLon=p[0];if(p[0]>maxLon)maxLon=p[0];if(p[1]<minLat)minLat=p[1];if(p[1]>maxLat)maxLat=p[1]})});
+  var W=1000,pad=14,K=Math.cos((minLat+maxLat)/2*Math.PI/180),sc=(W-2*pad)/((maxLon-minLon)*K);
+  return {W:W,H:Math.ceil((maxLat-minLat)*sc+2*pad),px:function(x){return (x-minLon)*K*sc+pad},py:function(y){return (maxLat-y)*sc+pad}};
+}
+function num(d){return d%10===0?String(d/10):(d/10).toFixed(1)}
+function pathOf(rings,v){
+  var out="";
+  for(var a=0;a<rings.length;a++){
+    var r=rings[a],px=0,py=0;
+    for(var k=0;k<r.length-1;k++){
+      var x=Math.round(v.px(r[k][0])*10),y=Math.round(v.py(r[k][1])*10);
+      if(k===0){out+="M"+num(x)+" "+num(y);px=x;py=y;continue}
+      var dx=x-px,dy=y-py;
+      if(dx*dx+dy*dy<9)continue;
+      out+="l"+num(dx)+" "+num(dy);px=x;py=y;
+    }
+    out+="z";
+  }
+  return out;
+}
+function layers(ext){
+  if(cache[ext])return cache[ext];
+  var v=makeView(ext);
+  var L={v:v,
+    boundary:pathOf(ext==="state"?G.state:G.region,v),
+    region:pathOf(G.region,v),
+    rr:G.rr.map(function(r){return pathOf(r.rings,v)}),
+    va:ext==="state"?pathOf(G.va,v):"",
+    bg:G.bg.map(function(r){return pathOf(r,v)})};
+  cache[ext]=L;return L;
+}
+
+/* ---------- svg ---------- */
+function buildSVG(){
+  var L=layers(S.extent),v=L.v,s=S,st=s.extent==="state",lv=s.level;
+  var fills=[],lines=[];
+  if(st&&s.fillState)fills.push('<path id="fill-state" fill="'+s.c.base+'" d="'+L.boundary+'"/>');
+  if(s.fillLocs)fills.push('<path id="fill-all-localities" fill="'+s.c.fill+'" d="'+L.rr.join("")+L.va+'"/>');
+  if(s.picked.size){var pd="";s.picked.forEach(function(i){pd+=L.rr[i]});fills.push('<path id="fill-selected-localities" fill="'+s.c.fill+'" d="'+pd+'"/>')}
+  if(s.fillBG)fills.push('<path id="fill-block-groups" fill="'+s.c.fill+'" d="'+L.bg.join("")+'"/>');
+  if(s.fillRegion)fills.push('<path id="fill-ready-region" fill="'+s.c.fill+'" d="'+L.region+'"/>');
+  if(st&&lv!=="boundary")lines.push('<path id="lines-other-localities" stroke="'+s.c.other+'" stroke-width="'+s.w.l+'" d="'+L.va+'"/>');
+  if(lv==="blockgroups")lines.push('<path id="lines-block-groups" stroke="'+s.c.outline+'" stroke-width="'+s.w.g+'" d="'+L.bg.join("")+'"/>');
+  if(lv==="localities"||(lv==="blockgroups"&&s.overBG))lines.push('<path id="lines-ready-region-localities" stroke="'+s.c.outline+'" stroke-width="'+s.w.l+'" d="'+L.rr.join("")+'"/>');
+  if(st&&s.outlineRR)lines.push('<path id="outline-ready-region" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+L.region+'"/>');
+  lines.push('<path id="outline-'+(st?"virginia":"ready-region")+'" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+L.boundary+'"/>');
+  var name=(st?"Virginia":"Ready Region North Central")+", "+({boundary:"outline only",localities:"counties and cities",blockgroups:"block groups"})[lv];
+  dims={W:v.W,H:v.H};
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+v.W+' '+v.H+'" width="'+v.W+'" height="'+v.H+'">'+
+    '<title>'+name+'</title>'+
+    (s.transparent?'':'<rect id="background" width="'+v.W+'" height="'+v.H+'" fill="'+s.c.bg+'"/>')+
+    '<g id="fills" fill-rule="evenodd" stroke="none">'+fills.join("")+'</g>'+
+    '<g id="lines" fill="none" stroke-linejoin="round" stroke-linecap="round">'+lines.join("")+'</g>'+
+    '</svg>';
+}
+function fmtBytes(n){return n>1e6?(n/1e6).toFixed(2)+" MB":Math.round(n/1e3)+" KB"}
+var raf=0;
+function render(){
+  if(!G)return;
+  cancelAnimationFrame(raf);
+  raf=requestAnimationFrame(function(){
+    svgText=buildSVG();
+    $("#stage").innerHTML=svgText;
+    $("#stage").setAttribute("aria-label","Map preview: "+svgText.match(/<title>(.*?)<\/title>/)[1]);
+    $("#cap").textContent="SVG file size "+fmtBytes(svgText.length)+" · "+dims.W+" × "+dims.H+" units. The shoreline follows the Census county file, which includes water, so the Bay and ocean edges look square.";
+  });
+}
+
+/* ---------- controls ---------- */
+function validHex(v){v=String(v).trim().replace(/^#/,"");if(/^[0-9a-f]{3}$/i.test(v))v=v.replace(/./g,"$&$&");return /^[0-9a-f]{6}$/i.test(v)?"#"+v.toUpperCase():null}
+function buildColorRows(){
+  var h="";
+  COLORS.forEach(function(c){
+    h+='<div class="crow"'+(c.only?' data-only="'+c.only+'"':"")+'><label for="h-'+c.k+'">'+c.label+'</label>'+
+       '<input type="color" id="c-'+c.k+'" aria-label="'+c.label+' color picker">'+
+       '<input type="text" id="h-'+c.k+'" maxlength="7" spellcheck="false" autocomplete="off" aria-label="'+c.label+' hex code"></div>';
+  });
+  $("#colors").innerHTML=h;
+  COLORS.forEach(function(c){
+    var pick=$("#c-"+c.k),txt=$("#h-"+c.k);
+    pick.addEventListener("input",function(){S.c[c.k]=pick.value.toUpperCase();txt.value=S.c[c.k];txt.removeAttribute("aria-invalid");render()});
+    txt.addEventListener("input",function(){
+      var ok=validHex(txt.value);
+      if(ok){S.c[c.k]=ok;pick.value=ok.toLowerCase();txt.removeAttribute("aria-invalid");render()}else txt.setAttribute("aria-invalid","true");
+    });
+    txt.addEventListener("blur",function(){txt.value=S.c[c.k];txt.removeAttribute("aria-invalid")});
+  });
+}
+function syncColors(){
+  COLORS.forEach(function(c){$("#c-"+c.k).value=S.c[c.k].toLowerCase();$("#h-"+c.k).value=S.c[c.k]});
+  $("#h-bg").disabled=$("#c-bg").disabled=S.transparent;
+}
+function buildPresets(){
+  var h="";
+  PRESETS.forEach(function(p,i){h+='<button type="button" class="preset" data-i="'+i+'"><i style="background:'+p.f+';border-color:'+p.o+'"></i>'+p.n+'</button>'});
+  $("#presets").innerHTML=h;
+  $("#presets").addEventListener("click",function(e){
+    var b=e.target.closest(".preset");if(!b)return;
+    var p=PRESETS[+b.dataset.i];S.c.outline=p.o;S.c.other=p.o;S.c.fill=p.f;syncColors();render();
+  });
+}
+function buildChips(){
+  var h="";
+  G.rr.forEach(function(r,i){h+='<button type="button" class="chip" aria-pressed="false" data-i="'+i+'">'+r.name+(r.kind==="city"?"<small>city</small>":"")+'</button>'});
+  $("#chips").innerHTML=h;
+  $("#chips").addEventListener("click",function(e){
+    var b=e.target.closest(".chip");if(!b)return;
+    var i=+b.dataset.i;if(S.picked.has(i))S.picked.delete(i);else S.picked.add(i);
+    b.setAttribute("aria-pressed",S.picked.has(i)?"true":"false");render();
+  });
+  function setAll(on){S.picked.clear();G.rr.forEach(function(_,i){if(on)S.picked.add(i)});$$(".chip").forEach(function(b){b.setAttribute("aria-pressed",on?"true":"false")});render()}
+  $("#pick-all").addEventListener("click",function(){setAll(true)});
+  $("#pick-none").addEventListener("click",function(){setAll(false)});
+}
+function syncWeights(){
+  [["b","#w-b","#o-b"],["l","#w-l","#o-l"],["g","#w-g","#o-g"]].forEach(function(x){$(x[1]).value=S.w[x[0]];$(x[2]).textContent=Number(S.w[x[0]]).toFixed(x[0]==="g"?2:1)});
+}
+function syncVisibility(){
+  $$("[data-only]").forEach(function(el){el.hidden=el.dataset.only!==S.extent});
+  $$("[data-only-level]").forEach(function(el){el.hidden=el.dataset.onlyLevel!==S.level});
+  $$("[data-hide-level]").forEach(function(el){el.hidden=el.dataset.hideLevel===S.level});
+  $("#t-filllocs").textContent=S.extent==="state"?"Fill every county and city in Virginia":"Fill every county and city in the region";
+  $("#level-hint").textContent=S.level==="boundary"?"Just the outer border of the area.":
+    S.level==="localities"?(S.extent==="state"?"All 133 Virginia counties and independent cities.":"The 11 counties and independent cities in the region."):
+    (S.extent==="state"?"811 block groups inside the region, with county and city lines for the rest of Virginia.":"811 block groups across the region's 11 localities.");
+}
+function wire(){
+  $$('input[name="extent"]').forEach(function(r){r.addEventListener("change",function(){
+    S.extent=r.value;S.w=Object.assign({},DEF[S.extent]);syncWeights();syncVisibility();render()})});
+  $$('input[name="level"]').forEach(function(r){r.addEventListener("change",function(){S.level=r.value;syncVisibility();render()})});
+  [["#k-overbg","overBG"],["#k-outlinerr","outlineRR"],["#k-fillstate","fillState"],["#k-fillregion","fillRegion"],["#k-filllocs","fillLocs"],["#k-fillbg","fillBG"]].forEach(function(x){
+    $(x[0]).addEventListener("change",function(e){S[x[1]]=e.target.checked;render()})});
+  $("#k-transparent").addEventListener("change",function(e){S.transparent=e.target.checked;syncColors();render()});
+  [["b","#w-b","#o-b"],["l","#w-l","#o-l"],["g","#w-g","#o-g"]].forEach(function(x){
+    $(x[1]).addEventListener("input",function(e){S.w[x[0]]=+e.target.value;$(x[2]).textContent=(+e.target.value).toFixed(x[0]==="g"?2:1);render()})});
+}
+
+/* ---------- export ---------- */
+function say(t){$("#status").textContent=t}
+function fileBase(){return (S.extent==="state"?"Virginia":"RRNC")+"_"+({boundary:"outline",localities:"localities",blockgroups:"block-groups"})[S.level]}
+function saveBlob(blob,name){
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},1500);
+}
+$("#b-svg").addEventListener("click",function(){
+  if(!svgText)return;
+  saveBlob(new Blob([svgText],{type:"image/svg+xml"}),fileBase()+".svg");say("SVG saved.");
+});
+$("#b-png").addEventListener("click",function(){
+  if(!svgText)return;
+  var scale=+$("#png-scale").value,url=URL.createObjectURL(new Blob([svgText],{type:"image/svg+xml"})),img=new Image();
+  say("Rendering PNG…");
+  img.onload=function(){
+    var c=document.createElement("canvas");c.width=dims.W*scale;c.height=dims.H*scale;
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    c.toBlob(function(b){
+      if(!b){say("The PNG was too large for this browser. Try a smaller size.");return}
+      saveBlob(b,fileBase()+".png");say("PNG saved.");
+    },"image/png");
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);say("Could not render the PNG. Try the SVG instead.")};
+  img.src=url;
+});
+$("#b-copy").addEventListener("click",function(){
+  if(!svgText)return;
+  var done=function(){say("SVG code copied. Paste it into a text file saved as .svg, or straight into an editor.")};
+  var fail=function(){say("Copy was blocked in this view. Use Download SVG instead.")};
+  try{navigator.clipboard.writeText(svgText).then(done,fail)}catch(e){fail()}
+});
+
+/* ---------- start ---------- */
+buildColorRows();buildPresets();syncColors();syncWeights();syncVisibility();wire();
+(function(){
+  var rec=window.RRNC_GEO;
+  if(!rec){var l=$("#loading");if(l)l.textContent="The boundary data (geo.js) did not load. Check that it sits next to this page.";return}
+  G={rr:[],region:[],state:[],va:[],bg:[]};
+  rec.forEach(function(x){
+    if(x.t==="rr")G.rr[x.i]={name:x.n,kind:x.k,rings:x.r.map(decode)};
+    else if(x.t==="region")G.region=x.r.map(decode);
+    else if(x.t==="state")G.state=x.r.map(decode);
+    else if(x.t==="va")x.r.forEach(function(r){G.va.push(decode(r))});
+    else if(x.t==="bg")G.bg[x.i]=x.r.map(decode);
+  });
+  buildChips();render();
+})();
+})();
+document.addEventListener('DOMContentLoaded', function(){ TOOLS.initThemeSwitcher(); });
+</script>
+</body>
+</html>
