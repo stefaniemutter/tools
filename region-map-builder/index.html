@@ -202,7 +202,7 @@ function decode(s){
   return pts;
 }
 function makeView(ext){
-  var rings=ext==="state"?G.state:G.region,minLon=1e9,maxLon=-1e9,minLat=1e9,maxLat=-1e9;
+  var rings=ext==="state"?G.state:G.regionT,minLon=1e9,maxLon=-1e9,minLat=1e9,maxLat=-1e9;
   rings.forEach(function(r){r.forEach(function(p){if(p[0]<minLon)minLon=p[0];if(p[0]>maxLon)maxLon=p[0];if(p[1]<minLat)minLat=p[1];if(p[1]>maxLat)maxLat=p[1]})});
   var W=1000,pad=14,K=Math.cos((minLat+maxLat)/2*Math.PI/180),sc=(W-2*pad)/((maxLon-minLon)*K);
   return {W:W,H:Math.ceil((maxLat-minLat)*sc+2*pad),px:function(x){return (x-minLon)*K*sc+pad},py:function(y){return (maxLat-y)*sc+pad}};
@@ -227,9 +227,11 @@ function layers(ext){
   if(cache[ext])return cache[ext];
   var v=makeView(ext);
   var L={v:v,
-    boundary:pathOf(ext==="state"?G.state:G.region,v),
+    boundary:ext==="state"?pathOf(G.state,v):"",
     region:pathOf(G.region,v),
+    regionT:pathOf(G.regionT,v),
     rr:G.rr.map(function(r){return pathOf(r.rings,v)}),
+    rrT:G.rrT.map(function(r){return pathOf(r,v)}),
     va:ext==="state"?pathOf(G.va,v):"",
     bg:G.bg.map(function(r){return pathOf(r,v)})};
   cache[ext]=L;return L;
@@ -238,17 +240,20 @@ function layers(ext){
 /* ---------- svg ---------- */
 function buildSVG(){
   var L=layers(S.extent),v=L.v,s=S,st=s.extent==="state",lv=s.level;
+  /* Block groups are full-detail TIGER, so in the region view the county lines and outline switch to TIGER too and line up with them.
+     Everywhere else the shoreline-clipped boundary is used. */
+  var useT=!st&&lv==="blockgroups",RR=useT?L.rrT:L.rr,REG=useT?L.regionT:L.region,BND=st?L.boundary:REG;
   var fills=[],lines=[];
   if(st&&s.fillState)fills.push('<path id="fill-state" fill="'+s.c.base+'" d="'+L.boundary+'"/>');
-  if(s.fillLocs)fills.push('<path id="fill-all-localities" fill="'+s.c.fill+'" d="'+L.rr.join("")+L.va+'"/>');
-  if(s.picked.size){var pd="";s.picked.forEach(function(i){pd+=L.rr[i]});fills.push('<path id="fill-selected-localities" fill="'+s.c.fill+'" d="'+pd+'"/>')}
+  if(s.fillLocs)fills.push('<path id="fill-all-localities" fill="'+s.c.fill+'" d="'+RR.join("")+L.va+'"/>');
+  if(s.picked.size){var pd="";s.picked.forEach(function(i){pd+=RR[i]});fills.push('<path id="fill-selected-localities" fill="'+s.c.fill+'" d="'+pd+'"/>')}
   if(s.fillBG)fills.push('<path id="fill-block-groups" fill="'+s.c.fill+'" d="'+L.bg.join("")+'"/>');
-  if(s.fillRegion)fills.push('<path id="fill-ready-region" fill="'+s.c.fill+'" d="'+L.region+'"/>');
+  if(s.fillRegion)fills.push('<path id="fill-ready-region" fill="'+s.c.fill+'" d="'+REG+'"/>');
   if(st&&lv!=="boundary")lines.push('<path id="lines-other-localities" stroke="'+s.c.other+'" stroke-width="'+s.w.l+'" d="'+L.va+'"/>');
   if(lv==="blockgroups")lines.push('<path id="lines-block-groups" stroke="'+s.c.outline+'" stroke-width="'+s.w.g+'" d="'+L.bg.join("")+'"/>');
-  if(lv==="localities"||(lv==="blockgroups"&&s.overBG))lines.push('<path id="lines-ready-region-localities" stroke="'+s.c.outline+'" stroke-width="'+s.w.l+'" d="'+L.rr.join("")+'"/>');
-  if(st&&s.outlineRR)lines.push('<path id="outline-ready-region" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+L.region+'"/>');
-  lines.push('<path id="outline-'+(st?"virginia":"ready-region")+'" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+L.boundary+'"/>');
+  if(lv==="localities"||(lv==="blockgroups"&&s.overBG))lines.push('<path id="lines-ready-region-localities" stroke="'+s.c.outline+'" stroke-width="'+s.w.l+'" d="'+RR.join("")+'"/>');
+  if(st&&s.outlineRR)lines.push('<path id="outline-ready-region" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+REG+'"/>');
+  lines.push('<path id="outline-'+(st?"virginia":"ready-region")+'" stroke="'+s.c.outline+'" stroke-width="'+s.w.b+'" d="'+BND+'"/>');
   var name=(st?"Virginia":"Ready Region North Central")+", "+({boundary:"outline only",localities:"counties and cities",blockgroups:"block groups"})[lv];
   dims={W:v.W,H:v.H};
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+v.W+' '+v.H+'" width="'+v.W+'" height="'+v.H+'">'+
@@ -267,7 +272,7 @@ function render(){
     svgText=buildSVG();
     $("#stage").innerHTML=svgText;
     $("#stage").setAttribute("aria-label","Map preview: "+svgText.match(/<title>(.*?)<\/title>/)[1]);
-    $("#cap").textContent="SVG file size "+fmtBytes(svgText.length)+" · "+dims.W+" × "+dims.H+" units. The shoreline follows the Census county file, which includes water, so the Bay and ocean edges look square.";
+    $("#cap").textContent="SVG file size "+fmtBytes(svgText.length)+" · "+dims.W+" × "+dims.H+" units."+(S.level==="blockgroups"?" Block groups come from the full-detail Census file, so along the Potomac and the Rappahannock they run out into the water.":"");
   });
 }
 
@@ -378,10 +383,12 @@ buildColorRows();buildPresets();syncColors();syncWeights();syncVisibility();wire
 (function(){
   var rec=window.RRNC_GEO;
   if(!rec){var l=$("#loading");if(l)l.textContent="The boundary data (geo.js) did not load. Check that it sits next to this page.";return}
-  G={rr:[],region:[],state:[],va:[],bg:[]};
+  G={rr:[],rrT:[],region:[],regionT:[],state:[],va:[],bg:[]};
   rec.forEach(function(x){
     if(x.t==="rr")G.rr[x.i]={name:x.n,kind:x.k,rings:x.r.map(decode)};
+    else if(x.t==="rrT")G.rrT[x.i]=x.r.map(decode);
     else if(x.t==="region")G.region=x.r.map(decode);
+    else if(x.t==="regionT")G.regionT=x.r.map(decode);
     else if(x.t==="state")G.state=x.r.map(decode);
     else if(x.t==="va")x.r.forEach(function(r){G.va.push(decode(r))});
     else if(x.t==="bg")G.bg[x.i]=x.r.map(decode);
